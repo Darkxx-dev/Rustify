@@ -11,7 +11,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
@@ -28,19 +28,26 @@ jobs:
           sudo apt-get install -y -qq libclang-dev clang llvm
           cargo install cargo-ndk --locked
 
-      - name: Build Android Debug APK (arm64-v8a)
+      - name: Build Android Debug APK
         shell: bash
-        env:
-          LIBCLANG_PATH: /usr/lib/llvm-18/lib
-          CLANG_PATH: /usr/bin/clang
         run: |
           set -euo pipefail
-          if [ ! -d "$LIBCLANG_PATH" ]; then
-            LIBCLANG_PATH="$(dirname "$(find /usr/lib -name 'libclang.so*' 2>/dev/null | head -n 1)")"
-            export LIBCLANG_PATH
+          LIBCLANG_SO="$(find /usr/lib /usr/local -name 'libclang.so*' 2>/dev/null | head -n 1 || true)"
+          if [ -n "$LIBCLANG_SO" ]; then
+            export LIBCLANG_PATH="$(dirname "$LIBCLANG_SO")"
           fi
-          echo "LIBCLANG_PATH=$LIBCLANG_PATH"
-          ./gradlew :app:assembleDebug -PabiFilters=arm64-v8a --no-daemon
+          echo "LIBCLANG_PATH=${LIBCLANG_PATH:-}"
+          ls -la "${LIBCLANG_PATH:-/nonexistent}" 2>/dev/null || true
+
+          NDK_BASE="${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk"
+          if [ -d "$NDK_BASE" ]; then
+            LATEST_NDK="$(ls -1 "$NDK_BASE" | sort -V | tail -n 1)"
+            export ANDROID_NDK_HOME="$NDK_BASE/$LATEST_NDK"
+            export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          fi
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
+
+          ./gradlew :app:assembleDebug --no-daemon
           mkdir -p apk-out
           find app/build/outputs/apk/debug -type f -name '*.apk' -exec cp {} apk-out/ \;
           ls -lh apk-out
